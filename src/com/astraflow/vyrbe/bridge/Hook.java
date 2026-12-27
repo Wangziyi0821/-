@@ -158,6 +158,14 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
                         String k = trackKey(title, artist);
                         HashSet<String> newGrams = lyricGrams(lrc);
                         synchronized (lrcCache) {
+                            // Vyrbe may fetch several lyric candidates for one song; it uses the
+                            // first valid one. Keep the first accepted lyric and ignore later
+                            // alternates (which often belong to a different song with same title).
+                            String existing = lrcCache.get(k);
+                            if (existing != null && !existing.isEmpty()) {
+                                XposedBridge.log(TAG + "ignored alternate lyric title=" + title);
+                                return;
+                            }
                             // Reject late parse results that actually belong to another
                             // (previous) track: they share most of the lyric text with it.
                             String dupOf = null;
