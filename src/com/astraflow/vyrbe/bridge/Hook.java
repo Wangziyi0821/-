@@ -58,8 +58,8 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
                 if (Character.isLetterOrDigit(c)) norm.append(Character.toLowerCase(c));
             }
         }
-        for (int i = 0; i + 1 < norm.length(); i++) {
-            set.add(norm.substring(i, i + 2));
+        for (int i = 0; i + 7 < norm.length(); i++) {
+            set.add(norm.substring(i, i + 8));
         }
         return set;
     }
