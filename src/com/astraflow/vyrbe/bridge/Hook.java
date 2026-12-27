@@ -11,6 +11,7 @@ import android.os.SystemClock;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -37,9 +38,39 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
     private static volatile long lastSendAt = 0L;
     private static final HashMap<String, String> lrcCache = new HashMap<String, String>();
     private static final HashMap<String, String> transCache = new HashMap<String, String>();
+    private static final HashMap<String, HashSet<String>> gramsCache = new HashMap<String, HashSet<String>>();
 
     private static String trackKey(String t, String a) {
         return (t == null ? "" : t) + "\u0001" + (a == null ? "" : a);
+    }
+
+    private static HashSet<String> lyricGrams(String lrc) {
+        HashSet<String> set = new HashSet<String>();
+        if (lrc == null) return set;
+        StringBuilder norm = new StringBuilder();
+        String[] arr = lrc.split("\n");
+        for (String line : arr) {
+            if (line == null) continue;
+            int idx = line.indexOf(']');
+            String text = idx >= 0 ? line.substring(idx + 1) : line;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (Character.isLetterOrDigit(c)) norm.append(Character.toLowerCase(c));
+            }
+        }
+        for (int i = 0; i + 1 < norm.length(); i++) {
+            set.add(norm.substring(i, i + 2));
+        }
+        return set;
+    }
+
+    private static boolean isSameLyricFamily(HashSet<String> a, HashSet<String> b) {
+        if (a == null || b == null) return false;
+        int min = Math.min(a.size(), b.size());
+        if (min < 30) return false;
+        int shared = 0;
+        for (String s : a) if (b.contains(s)) shared++;
+        return shared * 2L * 100 >= (long) (a.size() + b.size()) * 50L; // Dice >= 0.50
     }
 
     @Override
@@ -122,11 +153,35 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
                         if (res == null) return;
                         String lrc = buildLrc(res);
                         if (lrc == null || lrc.isEmpty()) return;
+                        XposedBridge.log(TAG + "parsed title=" + title + " artist=" + artist + " len=" + lrc.length());
                         String tr = buildTranslation(res);
                         String k = trackKey(title, artist);
+                        HashSet<String> newGrams = lyricGrams(lrc);
                         synchronized (lrcCache) {
+                            // Reject late parse results that actually belong to another
+                            // (previous) track: they share most of the lyric text with it.
+                            String dupOf = null;
+                            for (String oldKey : lrcCache.keySet()) {
+                                if (oldKey.equals(k)) continue;
+                                if (isSameLyricFamily(newGrams, gramsCache.get(oldKey))) {
+                                    dupOf = oldKey;
+                                    break;
+                                }
+                            }
+                            if (dupOf != null) {
+                                // Refresh that other track's cached variant but do not bind it
+                                // to the song that is playing now.
+                                if (lrc.length() >= lrcCache.get(dupOf).length()) {
+                                    lrcCache.put(dupOf, lrc);
+                                    transCache.put(dupOf, tr == null ? "" : tr);
+                                    gramsCache.put(dupOf, newGrams);
+                                }
+                                XposedBridge.log(TAG + "ignored stale lyric title=" + title + " matches=" + dupOf.replace('\u0001', '/'));
+                                return;
+                            }
                             lrcCache.put(k, lrc);
                             transCache.put(k, tr == null ? "" : tr);
+                            gramsCache.put(k, newGrams);
                         }
                         lastLrc = lrc;
                         lastTrans = tr;
