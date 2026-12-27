@@ -6,9 +6,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Bundle;
+import android.os.SystemClock;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -30,8 +32,15 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
     private static volatile String lastKey = "";
     private static volatile String lastLrc = "";
     private static volatile String lastTrans = "";
+    private static volatile long lastLrcAt = 0L;
     private static volatile boolean sent = false;
     private static volatile long lastSendAt = 0L;
+    private static final HashMap<String, String> lrcCache = new HashMap<String, String>();
+    private static final HashMap<String, String> transCache = new HashMap<String, String>();
+
+    private static String trackKey(String t, String a) {
+        return (t == null ? "" : t) + "\u0001" + (a == null ? "" : a);
+    }
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
@@ -65,9 +74,35 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
                         if (t == null || t.isEmpty()) t = str(md, "getString", "android.media.metadata.TITLE");
                         String a = str(md, "getText", "android.media.metadata.ARTIST");
                         if (a == null || a.isEmpty()) a = str(md, "getString", "android.media.metadata.ARTIST");
-                        if (t != null) title = t;
-                        if (a != null) artist = a;
-                        sendNow(false);
+                        if (t == null) t = "";
+                        if (a == null) a = "";
+                        String oldT = title;
+                        String oldA = artist;
+                        boolean trackChanged = (!oldT.isEmpty() || !oldA.isEmpty()) && (!t.equals(oldT) || !a.equals(oldA));
+                        title = t;
+                        artist = a;
+                        if (trackChanged) {
+                            // New track: drop the previous song's lyric so it can never be
+                            // paired with the new title/artist; if we already parsed this
+                            // track's lyric before, reuse it, otherwise tell the island to clear.
+                            lastLrc = "";
+                            lastTrans = "";
+                            lastKey = "";
+                            sent = false;
+                            String k = trackKey(t, a);
+                            String cached = lrcCache.get(k);
+                            if (cached != null && !cached.isEmpty()) {
+                                lastLrc = cached;
+                                String tr = transCache.get(k);
+                                lastTrans = tr == null ? "" : tr;
+                                lastLrcAt = SystemClock.elapsedRealtime();
+                                sendNow(true);
+                            } else {
+                                sendClear();
+                            }
+                        } else {
+                            sendNow(false);
+                        }
                     } catch (Throwable t) {
                         XposedBridge.log(TAG + "setMetadata hook err " + t);
                     }
@@ -87,8 +122,15 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
                         if (res == null) return;
                         String lrc = buildLrc(res);
                         if (lrc == null || lrc.isEmpty()) return;
+                        String tr = buildTranslation(res);
+                        String k = trackKey(title, artist);
+                        synchronized (lrcCache) {
+                            lrcCache.put(k, lrc);
+                            transCache.put(k, tr == null ? "" : tr);
+                        }
                         lastLrc = lrc;
-                        lastTrans = buildTranslation(res);
+                        lastTrans = tr;
+                        lastLrcAt = SystemClock.elapsedRealtime();
                         sendNow(false);
                     } catch (Throwable t) {
                         XposedBridge.log(TAG + "lyric hook err " + t);
@@ -201,12 +243,48 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
         return String.format(Locale.ROOT, "[%02d:%02d.%02d]", m, s, cs);
     }
 
+    private static void sendBroadcastJson(String json, String logTag) {
+        try {
+            if (appContext == null) return;
+            Intent intent = new Intent(ACTION_LYRICS);
+            intent.setPackage("com.android.systemui");
+            intent.putExtra("lyrics", json);
+            Bundle opts = null;
+            try {
+                BroadcastOptions bo = BroadcastOptions.makeBasic();
+                bo.setShareIdentityEnabled(true);
+                opts = bo.toBundle();
+            } catch (Throwable ignore) {
+            }
+            if (opts != null) appContext.sendBroadcast(intent, null, opts);
+            else appContext.sendBroadcast(intent);
+            lastSendAt = SystemClock.elapsedRealtime();
+            XposedBridge.log(TAG + logTag + " title=" + title + " artist=" + artist + " opts=" + (opts != null));
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "send err " + t);
+        }
+    }
+
+    private static synchronized void sendClear() {
+        try {
+            if (appContext == null) return;
+            StringBuilder sb = new StringBuilder();
+            sb.append('{');
+            sb.append("\"songName\":").append(q(title == null ? "" : title)).append(',');
+            sb.append("\"artist\":").append(q(artist == null ? "" : artist)).append(',');
+            sb.append("\"lyric\":\"\",\"noLyric\":true}");
+            sendBroadcastJson(sb.toString(), "cleared");
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "clear err " + t);
+        }
+    }
+
     private static synchronized void sendNow(boolean force) {
         try {
             if (appContext == null || lastLrc == null || lastLrc.isEmpty()) return;
             String key = title + "\u0001" + artist + "\u0001" + lastLrc;
             if (!force && sent && key.equals(lastKey)) return;
-            long now = android.os.SystemClock.elapsedRealtime();
+            long now = SystemClock.elapsedRealtime();
             if (force && now - lastSendAt < 150) return;
 
             StringBuilder sb = new StringBuilder();
@@ -220,22 +298,10 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
             sb.append('}');
             String json = sb.toString();
 
-            Intent intent = new Intent(ACTION_LYRICS);
-            intent.setPackage("com.android.systemui");
-            intent.putExtra("lyrics", json);
-            Bundle opts = null;
-            try {
-                BroadcastOptions bo = BroadcastOptions.makeBasic();
-                bo.setShareIdentityEnabled(true);
-                opts = bo.toBundle();
-            } catch (Throwable ignore) {
-            }
-            if (opts != null) appContext.sendBroadcast(intent, null, opts);
-            else appContext.sendBroadcast(intent);
+            sendBroadcastJson(json, "sent title");
             sent = true;
             lastKey = key;
-            lastSendAt = now;
-            XposedBridge.log(TAG + "sent title=" + title + " artist=" + artist + " len=" + lastLrc.length() + " opts=" + (opts != null));
+            XposedBridge.log(TAG + "sent len=" + lastLrc.length());
         } catch (Throwable t) {
             XposedBridge.log(TAG + "send err " + t);
         }
