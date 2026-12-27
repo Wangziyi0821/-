@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">星流岛 Vyrbe 歌词适配</string>
-    <string name="desc">将 Vyrbe 播放器的歌词同步到星流/星河岛</string>
+    <string name="app_name">星河岛 Vyrbe 歌词适配</string>
+    <string name="desc">将 Vyrbe 播放器的歌词同步到星河岛</string>
 </resources>
