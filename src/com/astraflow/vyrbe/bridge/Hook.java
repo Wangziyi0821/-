@@ -144,7 +144,7 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
         }
 
         try {
-            Class<?> parser = XposedHelpers.findClass("b93", lpparam.classLoader);
+            Class<?> parser = XposedHelpers.findClass("oa3", lpparam.classLoader);
             XposedBridge.hookAllMethods(parser, "l", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
@@ -153,7 +153,7 @@ public class Hook implements de.robv.android.xposed.IXposedHookLoadPackage {
                         if (res == null) return;
                         String lrc = buildLrc(res);
                         if (lrc == null || lrc.isEmpty()) return;
-                        XposedBridge.log(TAG + "parsed title=" + title + " artist=" + artist + " len=" + lrc.length());
+                        XposedBridge.log(TAG + "oa3.l parsed title=" + title + " artist=" + artist + " len=" + lrc.length());
                         String tr = buildTranslation(res);
                         String k = trackKey(title, artist);
                         HashSet<String> newGrams = lyricGrams(lrc);

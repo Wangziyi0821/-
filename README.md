@@ -1,4 +1,4 @@
-# 星河岛 Vyrbe 歌词适配
+# 星河岛 Vyrbe 歌词适配 1.0.4
 
 把 Vyrbe（`com.vyrbe.music`）播放器的歌词同步到星河岛（AstraFlow）的 LSPosed 模块。
 
@@ -17,9 +17,9 @@
 
 ## 适配版本
 
-- Vyrbe 1.5（versionCode 5）
-- 适配锚点：`b93.l`（歌词解析）、`media.session.MediaSession.setMetadata`（曲目信息）
-- Vyrbe 更新后类名或方法结构变化时可能需要重新适配
+- Vyrbe 1.7.5（versionCode 12）
+- 适配锚点：`oa3.l(String,String,String,String):la3`（歌词文本解析；新版静态确认）、`media.session.MediaSession.setMetadata`（曲目信息）
+- Vyrbe 更新后类名或方法结构变化时可能需要重新适配。曲目信息仍通过 `MediaSession.setMetadata` 读取，需在设备实际播放时验证；歌词解析锚点已按新版 APK 更新。
 
 ## 说明
 
